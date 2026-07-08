@@ -35,6 +35,7 @@ namespace stock_api.Service.ValueObject
         // 上次QC相關資料
         public string? LastFinalResult { get; set; }
         public string? LastInStockLotNumberBatch { get; set; }
+        public string? LastInStockLotNumber { get; set; }
         public string? LastMainId { get; set; }
 
         // 新增回傳欄位

@@ -220,7 +220,8 @@ namespace stock_api.Controllers
                         {
                             var prev = productHistory.Where(i => i.CreatedAt < matchedInStock.CreatedAt).OrderByDescending(i => i.CreatedAt).FirstOrDefault();
                             lot.PrevLotNumber = prev?.LotNumber;
-                            lot.LastInStockLotNumberBatch = prev?.LotNumber;
+                            lot.LastInStockLotNumberBatch = prev?.LotNumberBatch;
+                            lot.LastInStockLotNumber = prev?.LotNumber;
                         }
 
                         lot.VerifyAt = matchedInStock.CreatedAt;
