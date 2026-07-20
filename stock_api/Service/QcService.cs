@@ -227,18 +227,17 @@ namespace stock_api.Service
                         SubmitAt = submitedAt,
                     });
                 }
+                
                 // 彰化醫院要求若此批號是舊批號 則不需經過主任審核(移除最後一關)
-                if (newQcValidationMain.LotNumber != null)
+                // 查不到 view 時預設當「新批號」(保留主任審核),與 qc/list 判斷一致
+                var isNewLotNumber = _dbContext.InStockItemRecordNewLotNumberVews.Where(i => i.InStockId == inStockItemRecord.InStockId).FirstOrDefault()?.IsNewLotNumber ?? true;
+                if (isNewLotNumber == false && qcFlows.Count > 2)
                 {
-                    var isNewLotNumber = _dbContext.InStockItemRecordNewLotNumberVews.Where(i => i.InStockId == inStockItemRecord.InStockId).FirstOrDefault()?.IsNewLotNumber ?? false;
-                    if (isNewLotNumber == false && qcFlows.Count > 2)
-                    {
 
-                        var maxSequenceFlow = qcFlows.OrderByDescending(f => f.Sequence).FirstOrDefault();
-                        if (maxSequenceFlow != null)
-                        {
-                            qcFlows.Remove(maxSequenceFlow);
-                        }
+                    var maxSequenceFlow = qcFlows.OrderByDescending(f => f.Sequence).FirstOrDefault();
+                    if (maxSequenceFlow != null)
+                    {
+                        qcFlows.Remove(maxSequenceFlow);
                     }
                 }
                 _dbContext.QcFlows.AddRange(qcFlows);

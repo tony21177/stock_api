@@ -286,18 +286,6 @@ namespace stock_api.Controllers
             List<QcValidationDetail> newQcDetailList = _mapper.Map<List<QcValidationDetail>>(request.Details);
             List<QcAcceptanceDetail> newAcceptanceList = _mapper.Map<List<QcAcceptanceDetail>>(request.AcceptanceDetails);
             List<InStockItemRecord> inStockItemRecordList = new List<InStockItemRecord>();
-            if (!string.IsNullOrEmpty(request.LotNumber))
-            {
-                inStockItemRecordList = _stockInService.GetInStockRecordListByLotNumber(request.LotNumber, compId).Where(i=>i.QcTestStatus==CommonConstants.QcTestStatus.NONE).OrderBy(i => i.CreatedAt).ToList();
-                if (inStockItemRecordList.Count == 0)
-                {
-                    return BadRequest(new CommonResponse<dynamic>
-                    {
-                        Result = false,
-                        Message = "此批號沒有對應的入庫資料"
-                    });
-                }
-            }
             if (!string.IsNullOrEmpty(request.LotNumberBatch))
             {
                 var inStockItemRecord = _stockInService.GetInStockRecordByLotNumberBatch(request.LotNumberBatch, compId);
@@ -311,6 +299,19 @@ namespace stock_api.Controllers
                 }
                 inStockItemRecordList = new List<InStockItemRecord> { inStockItemRecord };
             }
+            else if (!string.IsNullOrEmpty(request.LotNumber))
+            {
+                inStockItemRecordList = _stockInService.GetInStockRecordListByLotNumber(request.LotNumber, compId).Where(i=>i.QcTestStatus==CommonConstants.QcTestStatus.NONE).OrderBy(i => i.CreatedAt).ToList();
+                if (inStockItemRecordList.Count == 0)
+                {
+                    return BadRequest(new CommonResponse<dynamic>
+                    {
+                        Result = false,
+                        Message = "此批號沒有對應的入庫資料"
+                    });
+                }
+            }
+            
 
             List<string> itemIdList = inStockItemRecordList.Select(i => i.ItemId).Distinct().ToList();
             List<PurchaseDetailView> purchaseDetailList = _purchaseService.GetPurchaseDetailListByItemIdList(itemIdList);
