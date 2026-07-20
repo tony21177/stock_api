@@ -38,7 +38,8 @@ namespace stock_api.Service
         {
             var sw = Stopwatch.StartNew();
 
-            var needQcProductList = _dbContext.WarehouseProducts.Where(p => p.IsActive == true && p.IsNeedAcceptProcess == true && p.QcType != CommonConstants.QcTypeConstants.NONE).ToList();
+            // 不再限制 IsActive==true，停用品項尚未 QC 的批次也要列出
+            var needQcProductList = _dbContext.WarehouseProducts.Where(p => p.IsNeedAcceptProcess == true && p.QcType != CommonConstants.QcTypeConstants.NONE).ToList();
             var needQcProductIdList = needQcProductList.Select(p => p.ProductId).ToList();
             var unDoneLotNumberQcInStockRecords = _dbContext.InStockItemRecords.Where(i => i.CompId == request.CompId && i.QcTestStatus == CommonConstants.QcTestStatus.NONE
             && i.IsNeedQc == true && i.QcType != CommonConstants.QcTypeConstants.NONE).ToList();
@@ -279,14 +280,10 @@ namespace stock_api.Service
                 //        .ExecuteUpdate(item => item.SetProperty(x => x.QcTestStatus, CommonConstants.QcTestStatus.DONE));
                 //}
 
+                // 只將「自己這批」(同 LotNumberBatch)設為 DONE，不再連動同 LotNumber 的其他批次
                 if (!string.IsNullOrEmpty(request.LotNumber))
                 {
                     _dbContext.InStockItemRecords.Where(i=> i.LotNumberBatch == newQcValidationMain.LotNumberBatch)
-                        .ExecuteUpdate(item => item.SetProperty(x => x.QcTestStatus, CommonConstants.QcTestStatus.DONE));
-                }
-                if (request.LotNumber != null)
-                {
-                    _dbContext.InStockItemRecords.Where(i => i.LotNumber == newQcValidationMain.LotNumber)
                         .ExecuteUpdate(item => item.SetProperty(x => x.QcTestStatus, CommonConstants.QcTestStatus.DONE));
                 }
 
