@@ -310,8 +310,9 @@ namespace stock_api.Service
                     var inStockLotNumberBatch = existingInStockRecord.LotNumberBatch;
                     if (inStockLotNumberBatch.Contains('-'))
                     {
-                        var batchSeq = inStockLotNumberBatch.Split("-", StringSplitOptions.None)[1];
-                        var nextBatchSeq = batchSeq + 1;
+                        var batchSeq = inStockLotNumberBatch.Split("-", StringSplitOptions.None).Last();
+                        // 需先轉成整數再加，否則字串相加 "2" + 1 會變成 "21" 而非 3
+                        var nextBatchSeq = int.TryParse(batchSeq, out var seq) ? seq + 1 : 2;
                         lotNumberBatch = lotNumberBatch + "-" + nextBatchSeq;
                     }
                     else
