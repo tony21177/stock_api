@@ -191,9 +191,25 @@ namespace stock_api.Controllers
         {
             var memberAndPermissionSetting = _authHelpers.GetMemberAndPermissionSetting(User);
             var permissionSetting = memberAndPermissionSetting?.PermissionSetting;
-            if (memberAndPermissionSetting == null || permissionSetting == null || !permissionSetting.IsMemberManage)
+            if (memberAndPermissionSetting == null || permissionSetting == null)
             {
                 return Unauthorized(CommonResponse<dynamic>.BuildNotAuthorizeResponse());
+            }
+
+            if (!permissionSetting.IsMemberManage)
+            {
+                // 沒有會員管理權限時，只允許使用者更新自己的密碼（不論其他權限）
+                var isSelfUpdate = updateMemberRequset.UserId == memberAndPermissionSetting.Member.UserId;
+                if (!isSelfUpdate || string.IsNullOrEmpty(updateMemberRequset.Password))
+                {
+                    return Unauthorized(CommonResponse<dynamic>.BuildNotAuthorizeResponse());
+                }
+                // 僅保留密碼，其餘欄位不予變更，避免權限提升
+                updateMemberRequset = new CreateOrUpdateMemberRequest
+                {
+                    UserId = updateMemberRequset.UserId,
+                    Password = updateMemberRequset.Password,
+                };
             }
 
             var existingMember = _memberService.GetMemberByUserId(updateMemberRequset.UserId);
