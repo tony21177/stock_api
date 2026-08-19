@@ -231,7 +231,7 @@ namespace stock_api.Service
                 // 彰化醫院要求若此批號是舊批號 則不需經過主任審核(移除最後一關)
                 // 查不到 view 時預設當「新批號」(保留主任審核),與 qc/list 判斷一致
                 var isNewLotNumber = _dbContext.InStockItemRecordNewLotNumberVews.Where(i => i.InStockId == inStockItemRecord.InStockId).FirstOrDefault()?.IsNewLotNumber ?? true;
-                if (isNewLotNumber == false && qcFlows.Count > 2)
+                if (isNewLotNumber == false && qcFlows.Count > 1)
                 {
 
                     var maxSequenceFlow = qcFlows.OrderByDescending(f => f.Sequence).FirstOrDefault();

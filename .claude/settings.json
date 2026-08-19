@@ -6,7 +6,18 @@
       "Read(//c/Users/user/Downloads/**)",
       "Read(//c/Users/user/Desktop/**)",
       "Bash(python3 -c ' *)",
-      "Bash(pip install *)"
+      "Bash(pip install *)",
+      "Bash(python diag_v2.py)",
+      "Bash(python -c ' *)",
+      "Bash(python apply_fix.py)",
+      "Bash(awk 'NR==51559' \"d:/lis/Health/stock_api/stock_api_log20260819.txt\")",
+      "Bash(grep -n \"INSERT INTO \\\\`qc_flow\\\\`\" \"d:/lis/Health/stock_api/stock_api_log20260819.txt\")",
+      "Bash(grep -n \"FROM \\\\`qc_validation_flow_setting\\\\`\" \"d:/lis/Health/stock_api/stock_api_log20260819.txt\")",
+      "Bash(which mysql *)",
+      "Read(//c/xampp/mysql/bin/**)",
+      "Bash(\"/c/Program Files/MySQL/MySQL Server 8.0/bin/mysql.exe\" -h 211.22.182.205 -P 3306 -u Gary -p'ji3g4xup6m/3m4' stock -e \"SELECT ReviewGroupId, FlowName, Sequence, ReviewUserId FROM qc_validation_flow_setting WHERE ReviewGroupId='a8a9fdd1-5f80-42c1-a52a-e1cbabc4471d' ORDER BY Sequence;\")",
+      "Bash(awk 'NR>=44155 && NR<=44180' stock_api_log20260819.txt)",
+      "Bash(awk 'NR>=32079 && NR<=32095' stock_api_log20260819.txt)"
     ]
   }
 }
