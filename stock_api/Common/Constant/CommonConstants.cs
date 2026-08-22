@@ -182,6 +182,12 @@ namespace stock_api.Common.Constant
             }
         }
 
+        /// <summary>
+        /// 2026/9/1 起才執行品管測試及審核。
+        /// 入庫日早於此日期的批次一律視為已結案，不列入待完成/已完成/待審核三個品質確效清單。
+        /// </summary>
+        public static readonly DateTime QcInStockCutoff = new DateTime(2026, 9, 1);
+
         public static class QcCurrentStatus
         {
             public const string APPLY = "APPLY";

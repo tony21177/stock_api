@@ -41,8 +41,10 @@ namespace stock_api.Service
             // 不再限制 IsActive==true，停用品項尚未 QC 的批次也要列出
             var needQcProductList = _dbContext.WarehouseProducts.Where(p => p.IsNeedAcceptProcess == true && p.QcType != CommonConstants.QcTypeConstants.NONE).ToList();
             var needQcProductIdList = needQcProductList.Select(p => p.ProductId).ToList();
+            // 入庫日早於 QcInStockCutoff 的批次視為已結案，不列入待完成清單
             var unDoneLotNumberQcInStockRecords = _dbContext.InStockItemRecords.Where(i => i.CompId == request.CompId && i.QcTestStatus == CommonConstants.QcTestStatus.NONE
-            && i.IsNeedQc == true && i.QcType != CommonConstants.QcTypeConstants.NONE).ToList();
+            && i.IsNeedQc == true && i.QcType != CommonConstants.QcTypeConstants.NONE
+            && i.CreatedAt != null && i.CreatedAt >= CommonConstants.QcInStockCutoff).ToList();
             unDoneLotNumberQcInStockRecords = unDoneLotNumberQcInStockRecords.Where(r => needQcProductIdList.Contains(r.ProductId)).ToList();
             var unDoneLotNumberQcInStockIdList = unDoneLotNumberQcInStockRecords.Select(r => r.InStockId).ToList();
             List<UnDoneQcLot> unDoneQcLotList = new();
@@ -72,7 +74,8 @@ namespace stock_api.Service
 
             // 表示新批號一定要做確效
             var newLotNumberInStockIdList = _dbContext.ProductNewLotnumberViews.ToList().Where(e => e.LotNumber != "N/A" && e.CompId == request.CompId).ToList().Select(e => e.InStockId).ToList();
-            var newLotNumberInStockItems = _dbContext.InStockItemRecords.Where(i => newLotNumberInStockIdList.Contains(i.InStockId) && i.QcTestStatus == CommonConstants.QcTestStatus.NONE).ToList();
+            var newLotNumberInStockItems = _dbContext.InStockItemRecords.Where(i => newLotNumberInStockIdList.Contains(i.InStockId) && i.QcTestStatus == CommonConstants.QcTestStatus.NONE
+            && i.CreatedAt != null && i.CreatedAt >= CommonConstants.QcInStockCutoff).ToList();
             var allProducts = _dbContext.WarehouseProducts.ToList();
             foreach (var inStockItemRecord in newLotNumberInStockItems)
             {
@@ -303,6 +306,8 @@ namespace stock_api.Service
         public (List<QcValidationMain>, int) ListQcMain(ListMainWithDetailRequest request)
         {
             IQueryable<QcValidationMain> query = _dbContext.QcValidationMains;
+            // 入庫日早於 QcInStockCutoff 的批次視為已結案，不列入品質確效清單
+            query = query.Where(h => h.InStockTime >= CommonConstants.QcInStockCutoff);
             if (request.CompId != null)
             {
                 query = query.Where(h => h.CompId == request.CompId);

@@ -621,7 +621,9 @@ namespace stock_api.Controllers
 
             // Step 2: get main list and filter
             var qcMainList = _qcService.GetQcMainsByMainIdList(distinctMainIdList).OrderByDescending(m => m.CreatedAt).ToList();
-            qcMainList = qcMainList.Where(m => m.CurrentStatus == CommonConstants.QcCurrentStatus.APPLY).ToList();
+            // 入庫日早於 QcInStockCutoff 的批次視為已結案，不列入待審核清單
+            qcMainList = qcMainList.Where(m => m.CurrentStatus == CommonConstants.QcCurrentStatus.APPLY
+                && m.InStockTime >= CommonConstants.QcInStockCutoff).ToList();
 
             // Prepare ids
             var productIds = qcMainList.Select(m => m.ProductId).Distinct().ToList();
