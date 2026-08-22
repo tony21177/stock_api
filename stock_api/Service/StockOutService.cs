@@ -245,7 +245,7 @@ namespace stock_api.Service
                     UserId = applyUser.UserId,
                     UserName = applyUser.DisplayName,
                     OriginalQuantity = product.InStockQuantity ?? 0,
-                    AfterQuantity = product.InStockQuantity ?? 0 - request.ApplyQuantity,
+                    AfterQuantity = (product.InStockQuantity ?? 0) - request.ApplyQuantity,
                     ItemId = inStockItem.ItemId,
                     BarCodeNumber = inStockItem.BarCodeNumber,
                     ExpirationDate = inStockItem.ExpirationDate

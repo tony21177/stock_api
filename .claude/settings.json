@@ -1,5 +1,6 @@
 {
   "permissions": {
+    "additionalDirectories": ["../inventory_system"],
     "allow": [
       "Bash(grep -iA6 smtp)",
       "Bash(find /d/lis/Health/stock_api -name \"*新增品項*20260615*.xlsx\" 2>/dev/null; echo \"---downloads---\"; ls -la \"/c/Users/user/Downloads\" 2>/dev/null | grep -i \"新增品項\" ; echo \"---desktop---\"; ls \"/c/Users/user/Desktop\" 2>/dev/null | grep -i \"新增\")",

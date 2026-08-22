@@ -838,8 +838,12 @@ namespace stock_api.Service
         {
             // :A 結尾的批號為院批號的子批 (adjustIn 虛擬記錄)，其結餘量已計入院批號內，
             // 不可參與 FIFO 最早批號判斷，否則會被誤判為比真正的入庫批號更早
+            // OutStockStatus 可能與實際數量不同步 (例如人工修資料)，故另以剩餘量 > 0 為準，
+            // 避免已出清的批號復活後卡在 FIFO 最前面，擋住真正還有庫存的批號
             return _dbContext.InStockItemRecords.Where(record => record.CompId == compId && record.ProductCode == productCode
             && record.OutStockStatus != CommonConstants.OutStockStatus.ALL
+            && (record.InStockQuantity + record.AdjustInQuantity
+                - record.OutStockQuantity - record.AdjustOutQuantity - record.RejectQuantity) > 0
             && (record.LotNumberBatch == null || !record.LotNumberBatch.Contains(":A")))
             .OrderBy(record => record.ExpirationDate).ThenBy(record => record.CreatedAt).ToList();
         }
@@ -869,7 +873,7 @@ namespace stock_api.Service
             {
                 var inStockRecord = _dbContext.InStockItemRecords.Where(i => i.LotNumberBatch == outStockRecord.LotNumberBatch).FirstOrDefault();
 
-                var inStockQuantityBefore = inStockRecord?.InStockQuantity ?? 0 + inStockRecord?.AdjustInQuantity ?? 0;
+                var inStockQuantityBefore = (inStockRecord?.InStockQuantity ?? 0) + (inStockRecord?.AdjustInQuantity ?? 0);
                 var outStockQuantityBefore = outStockRecord.ApplyQuantity;
                 var outStockRecordsAfter = _dbContext.OutStockRecords.Where(r => r.ProductId == outStockRecord.ProductId && r.CreatedAt > outStockRecord.CreatedAt).ToList();
 
@@ -899,6 +903,17 @@ namespace stock_api.Service
                 var afterQuantityBefore = outStockRecord.AfterQuantity;
                 var afterQuantityAfter = product.InStockQuantity;
 
+                // OriginalQuantity/AfterQuantity 記的是「品項庫存」出庫前後的流水值。
+                // 退貨把品項庫存往上加了 returnQuantity，所以這筆本身的 After 要重算，
+                // 且這筆之後建立的每一筆出庫紀錄當初都是用少算 returnQuantity 的庫存算出來的，
+                // 一併補回去，否則出庫歷史的庫存流水會從這裡斷掉。
+                outStockRecord.AfterQuantity = outStockRecord.OriginalQuantity - outStockRecord.ApplyQuantity;
+                foreach (var laterOutStockRecord in outStockRecordsAfter)
+                {
+                    laterOutStockRecord.OriginalQuantity += returnQuantity;
+                    laterOutStockRecord.AfterQuantity += returnQuantity;
+                }
+
                 string? inStockId = null;
                 if (inStockRecord != null) inStockId = inStockRecord.InStockId;
 
@@ -908,7 +923,7 @@ namespace stock_api.Service
                     OutStockId = outStockRecord.OutStockId,
                     ReturnQuantity = returnQuantity,
                     InStockQuantityBefore = inStockQuantityBefore,
-                    InStockQuantityAfter = inStockRecord?.InStockQuantity ?? 0 + inStockRecord?.AdjustInQuantity ?? 0,
+                    InStockQuantityAfter = (inStockRecord?.InStockQuantity ?? 0) + (inStockRecord?.AdjustInQuantity ?? 0),
                     OutStockApplyQuantityBefore = outStockQuantityBefore,
                     OutStockApplyQuantityAfter = outStockRecord.ApplyQuantity,
                     AfterQuantityBefore = afterQuantityBefore,
