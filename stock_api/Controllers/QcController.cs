@@ -607,23 +607,85 @@ namespace stock_api.Controllers
             return Ok(response);
         }
 
+        /// <summary>
+        /// 待審核品質確效清單：我有參與簽核且仍在審核中的單據(不分關卡)。
+        /// </summary>
         [HttpGet("flows/my")]
         [Authorize]
         public async Task<IActionResult> GetFlowsSignedByMy()
+        {
+            return await BuildMyFlowsResponse(null);
+        }
+
+        /// <summary>
+        /// 組長審核中：目前待簽關卡為組長(Sequence 1)的品質確效單。
+        /// 可見範圍為「與該單簽核組別相同的所有人員」，非僅限指定簽核人。
+        /// </summary>
+        [HttpGet("flows/my/leader")]
+        [Authorize]
+        public async Task<IActionResult> GetFlowsPendingLeaderReview()
+        {
+            return await BuildMyFlowsResponse(CommonConstants.QcReviewStage.LEADER);
+        }
+
+        /// <summary>
+        /// 主任審核中：目前待簽關卡為主任(Sequence 2)的品質確效單。
+        /// 可見範圍為「與該單簽核組別相同的所有人員」，非僅限指定簽核人。
+        /// 舊批號建單時已移除主任關，因此不會出現在此清單。
+        /// </summary>
+        [HttpGet("flows/my/director")]
+        [Authorize]
+        public async Task<IActionResult> GetFlowsPendingDirectorReview()
+        {
+            return await BuildMyFlowsResponse(CommonConstants.QcReviewStage.DIRECTOR);
+        }
+
+        /// <summary>
+        /// 組裝仍在審核中的品質確效單清單。
+        /// </summary>
+        /// <param name="pendingSequence">
+        /// null：維持 flows/my 原本行為 —— 不分關卡，且僅限「我是指定簽核人」的單據。
+        /// 指定值：只保留「目前待簽關卡」等於該 Sequence 的單據
+        /// (<see cref="CommonConstants.QcReviewStage"/>)，
+        /// 且可見範圍放寬為「我所屬組別負責簽核」的單據，同組人員皆可檢視。
+        /// </param>
+        private async Task<IActionResult> BuildMyFlowsResponse(int? pendingSequence)
         {
             var memberAndPermissionSetting = _authHelpers.GetMemberAndPermissionSetting(User);
             var compId = memberAndPermissionSetting.CompanyWithUnit.CompId;
             var memberId = memberAndPermissionSetting.Member.UserId;
 
-            // Step 1: get flows signed by me
-            var flowsSignedByMe = _qcService.GetFlowsByUserId(memberId);
-            var distinctMainIdList = flowsSignedByMe.Select(f => f.MainId).Distinct().ToList();
+            // Step 1: 取得可見的 flow
+            List<QcFlow> visibleFlows;
+            if (pendingSequence == null)
+            {
+                // 待審核清單：僅限我是指定簽核人的單據
+                visibleFlows = _qcService.GetFlowsByUserId(memberId);
+            }
+            else
+            {
+                // 組長/主任審核中：同一 ReviewGroupId 的人員皆可檢視
+                var myGroupIds = memberAndPermissionSetting.Member.GroupIds?
+                    .Split(',', StringSplitOptions.RemoveEmptyEntries).ToList() ?? new List<string>();
+                visibleFlows = _qcService.GetFlowsByReviewGroupIdsOrReviewUserId(myGroupIds, memberId);
+            }
+            var distinctMainIdList = visibleFlows.Select(f => f.MainId).Distinct().ToList();
 
             // Step 2: get main list and filter
             var qcMainList = _qcService.GetQcMainsByMainIdList(distinctMainIdList).OrderByDescending(m => m.CreatedAt).ToList();
             // 入庫日早於 QcInStockCutoff 的批次視為已結案，不列入待審核清單
             qcMainList = qcMainList.Where(m => m.CurrentStatus == CommonConstants.QcCurrentStatus.APPLY
                 && m.InStockTime >= CommonConstants.QcInStockCutoff).ToList();
+
+            // Step 2-1: 依「目前待簽關卡」過濾出組長審核中 / 主任審核中
+            if (pendingSequence != null)
+            {
+                var pendingSequenceByMainId = _qcService.GetCurrentPendingSequenceByMainIdList(
+                    qcMainList.Select(m => m.MainId).Distinct().ToList());
+                qcMainList = qcMainList
+                    .Where(m => pendingSequenceByMainId.TryGetValue(m.MainId, out var seq) && seq == pendingSequence)
+                    .ToList();
+            }
 
             // Prepare ids
             var productIds = qcMainList.Select(m => m.ProductId).Distinct().ToList();

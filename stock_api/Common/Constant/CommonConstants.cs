@@ -201,6 +201,24 @@ namespace stock_api.Common.Constant
             }
         }
 
+        /// <summary>
+        /// 品質確效的審核關卡。對應 qc_flow.Sequence。
+        /// qc_validation_flow_setting 每個組別固定兩關：Sequence 1 為組長、Sequence 2 為主任。
+        /// 舊批號在建單時會移除最後一關(主任)，因此只會停在 LEADER。
+        /// </summary>
+        public static class QcReviewStage
+        {
+            /// <summary>組長審核</summary>
+            public const int LEADER = 1;
+            /// <summary>主任審核</summary>
+            public const int DIRECTOR = 2;
+
+            public static List<int> GetAllValues()
+            {
+                return new List<int> { LEADER, DIRECTOR };
+            }
+        }
+
         public static class AnswerApplyNewProductFlow
         {
             public const string AGREE = "AGREE";

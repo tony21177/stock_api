@@ -516,6 +516,41 @@ namespace stock_api.Service
 
         }
 
+        /// <summary>
+        /// 取得「我所屬組別負責簽核」或「我本人就是指定簽核人」的 flow。
+        /// 前者讓同組人員都看得到該組的待審單據；
+        /// 後者是必要的保險 —— 簽核人不一定被設定在自己負責簽核的組別裡
+        /// (例：張羽婷是生化免疫組的簽核人，但她的 GroupIds 只有生化檢驗)，
+        /// 若只比對組別會導致簽核人看不到自己該簽的單。
+        /// </summary>
+        public List<QcFlow> GetFlowsByReviewGroupIdsOrReviewUserId(List<string>? reviewGroupIds, string userId)
+        {
+            var groupIds = reviewGroupIds ?? new List<string>();
+
+            return _dbContext.QcFlows
+                .Where(f => f.ReviewUserId == userId
+                    || (f.ReviewGroupId != null && groupIds.Contains(f.ReviewGroupId)))
+                .ToList();
+        }
+
+        /// <summary>
+        /// 取得每張單「目前待簽的關卡」(Sequence)。
+        /// 判斷方式：該單所有 Answer 尚未填寫的 flow 中，Sequence 最小的那一關。
+        /// 建單時 Answer 為空字串，退回(BACK)時也會把前一關的 Answer 清空，因此可正確反映退回後的關卡。
+        /// 已完成/已駁回的單不會有 Answer 為空的 flow，不會出現在回傳結果中。
+        /// </summary>
+        /// <returns>MainId => 目前待簽關卡的 Sequence</returns>
+        public Dictionary<string, int> GetCurrentPendingSequenceByMainIdList(List<string> mainIdList)
+        {
+            if (mainIdList == null || mainIdList.Count == 0) return new Dictionary<string, int>();
+
+            return _dbContext.QcFlows
+                .Where(f => mainIdList.Contains(f.MainId) && (f.Answer == null || f.Answer == ""))
+                .GroupBy(f => f.MainId)
+                .Select(g => new { MainId = g.Key, Sequence = g.Min(x => x.Sequence) })
+                .ToDictionary(x => x.MainId, x => x.Sequence);
+        }
+
         public (QcFlow?, QcFlow?) FindPreviousAndNextFlow(QcFlow flow)
         {
             List<QcFlow> flows = _dbContext.QcFlows.Where(f => f.MainId == flow.MainId).OrderBy(f => f.Sequence).ToList();
