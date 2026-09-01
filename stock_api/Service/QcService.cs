@@ -107,6 +107,15 @@ namespace stock_api.Service
                 var test = 123;
             }
 
+            // 權責過濾：只保留品項組別落在使用者可檢視範圍內的批次。
+            // VisibleGroupIds 由 Controller 依登入者身分填入(所屬組別 ∪ 被指定簽核的組別)。
+            if (request.VisibleGroupIds != null && request.VisibleGroupIds.Count > 0)
+            {
+                unDoneQcLotList = unDoneQcLotList
+                    .Where(e => e.GroupIdList != null
+                        && e.GroupIdList.Any(groupId => request.VisibleGroupIds.Contains(groupId)))
+                    .ToList();
+            }
             if (request.GroupId != null)
             {
                 unDoneQcLotList = unDoneQcLotList.Where(e => e.GroupIdList != null && string.Join(" ", e.GroupIdList).Contains(request.GroupId)).ToList();
@@ -311,6 +320,32 @@ namespace stock_api.Service
             if (request.CompId != null)
             {
                 query = query.Where(h => h.CompId == request.CompId);
+            }
+            // 權責過濾，符合下列任一條件即可檢視：
+            //   (1) 該品項所屬組別是我負責的組別       —— 與待完成清單的判斷一致
+            //   (2) 該單的簽核組別是我所屬的組別
+            //   (3) 我本人就是該單的指定簽核人         —— 簽核人未必隸屬於該組別
+            // 以 subquery 下推到 SQL，分頁的 totalPages 才會正確。
+            if (request.CurrentUserId != null)
+            {
+                var visibleGroupIds = request.VisibleGroupIds ?? new List<string>();
+                var currentUserId = request.CurrentUserId;
+
+                // 品項的 GroupIds 是逗號分隔字串，無法在 SQL 內正確比對單一組別，
+                // 因此先取出本公司品項的組別於記憶體展開，再以 ProductId 清單下推。
+                var visibleProductIds = _dbContext.WarehouseProducts
+                    .Where(p => p.CompId == request.CompId && p.GroupIds != null && p.GroupIds != "")
+                    .Select(p => new { p.ProductId, p.GroupIds })
+                    .ToList()
+                    .Where(p => p.GroupIds!.Split(",", StringSplitOptions.RemoveEmptyEntries)
+                        .Any(groupId => visibleGroupIds.Contains(groupId)))
+                    .Select(p => p.ProductId)
+                    .ToList();
+
+                query = query.Where(h => visibleProductIds.Contains(h.ProductId)
+                    || _dbContext.QcFlows.Any(f => f.MainId == h.MainId
+                        && (f.ReviewUserId == currentUserId
+                            || (f.ReviewGroupId != null && visibleGroupIds.Contains(f.ReviewGroupId)))));
             }
             if (request.MainId != null)
             {

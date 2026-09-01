@@ -25,6 +25,22 @@ namespace stock_api.Service
             return _dbContext.QcValidationFlowSettings.Where(pfs => pfs.Sequence == seq && pfs.CompId == compId).ToList().Count > 0;
         }
 
+        /// <summary>
+        /// 取得「我被指定為簽核人」的所有組別ID。
+        /// 待完成(未測試)清單此時尚未建立 qc_flow，無法比對 ReviewUserId，
+        /// 因此改由流程設定檔回推：我是哪些組別的組長/主任。
+        /// 用途是讓簽核人即使不隸屬於該組別，仍看得到自己將來要簽的品項
+        /// (例：張羽婷是生化免疫組的簽核人，但她的 GroupIds 只有生化檢驗)。
+        /// </summary>
+        public List<string> GetReviewGroupIdsByReviewUserId(string userId, string compId)
+        {
+            return _dbContext.QcValidationFlowSettings
+                .Where(pfs => pfs.ReviewUserId == userId && pfs.CompId == compId && pfs.ReviewGroupId != null)
+                .Select(pfs => pfs.ReviewGroupId!)
+                .Distinct()
+                .ToList();
+        }
+
         public bool IsSequenceExistForGroupId(int seq,string groupId, string compId)
         {
             return _dbContext.QcValidationFlowSettings.Where(pfs => pfs.Sequence == seq && pfs.CompId == compId&& pfs.ReviewGroupId==groupId).ToList().Count > 0;

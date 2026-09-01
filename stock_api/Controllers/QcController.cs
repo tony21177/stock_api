@@ -69,10 +69,17 @@ namespace stock_api.Controllers
 
             var memberAndPermissionSetting = _authHelpers.GetMemberAndPermissionSetting(User);
             var compId = memberAndPermissionSetting.CompanyWithUnit.CompId;
-            if (request.CompId == null)
-            {
-                request.CompId = compId;
-            }
+            var memberId = memberAndPermissionSetting.Member.UserId;
+            // 一律以登入者的公司為準，不接受前端指定，避免跨公司撈取資料
+            request.CompId = compId;
+
+            // 可檢視範圍：我所屬的組別 ∪ 我被指定為簽核人的組別。
+            // 與「組長審核中 / 主任審核中」的可見範圍一致 —— 同組人員看得到，
+            // 簽核人即使不隸屬該組別也看得到自己將來要簽的品項。
+            var myGroupIds = memberAndPermissionSetting.Member.GroupIds?
+                .Split(',', StringSplitOptions.RemoveEmptyEntries).ToList() ?? new List<string>();
+            var myReviewGroupIds = _qcValidationFlowSettingService.GetReviewGroupIdsByReviewUserId(memberId, compId);
+            request.VisibleGroupIds = myGroupIds.Union(myReviewGroupIds).Distinct().ToList();
 
             // Step: ListUnDoneQcLotList
             var sw = Stopwatch.StartNew();
@@ -388,6 +395,13 @@ namespace stock_api.Controllers
                 request = new ListMainWithDetailRequest();
             }
             request.CompId = compId;
+
+            // 權責過濾：與「待完成 / 組長審核中 / 主任審核中」一致 ——
+            // 該單簽核組別屬於我，或我本人就是該單的指定簽核人，才看得到。
+            // 兩者皆由後端依登入者身分填入，不接受前端指定。
+            request.CurrentUserId = memberAndPermissionSetting.Member.UserId;
+            request.VisibleGroupIds = memberAndPermissionSetting.Member.GroupIds?
+                .Split(',', StringSplitOptions.RemoveEmptyEntries).ToList() ?? new List<string>();
 
             var validationResult = _listQcMainWithDetailValidator.Validate(request);
 
