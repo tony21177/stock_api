@@ -645,27 +645,30 @@ namespace stock_api.Service
 
                     currentFlow.Answer = answer;
                     currentFlow.SubmitAt = DateTime.Now;
+                    // Status 一律與 Answer 同步。
+                    // 原本只有「最後一關 AGREE」才更新 Status，中間關卡簽完後 Answer=AGREE 但 Status 仍是 WAIT，
+                    // 前端以 Status==WAIT 挑出待簽關卡，同一人連任兩關(組長+主任)時會挑到已簽過的那一關，
+                    // 送審後被後端擋下「不能重複審核」。
+                    currentFlow.Status = answer;
 
                     // 更新主單狀態
                     if (answer == CommonConstants.AnswerQcFlow.AGREE && nextFlow == null)
                     {
-                        currentFlow.Status = answer;
                         // 已完成所有flow 更新主單狀態
                         qcValidationMain.CurrentStatus = CommonConstants.PurchaseApplyStatus.AGREE;
                     }
                     if (answer == CommonConstants.AnswerPurchaseFlow.REJECT)
                     {
-                        currentFlow.Status = answer;
                         qcValidationMain.CurrentStatus = CommonConstants.PurchaseApplyStatus.REJECT;
                     }
                     if (answer == CommonConstants.AnswerPurchaseFlow.BACK)
                     {
-                        currentFlow.Status = answer;
-
+                        // 退回後這一關與前一關的 Answer 都被清空，代表兩關都重新變回待簽，Status 也要回到 WAIT
                         currentFlow.Answer = "";
+                        currentFlow.Status = CommonConstants.QcFlowStatus.WAIT;
                         if (preFlow != null)
                         {
-                            preFlow.Status = "";
+                            preFlow.Status = CommonConstants.QcFlowStatus.WAIT;
                             preFlow.Answer = "";
                         }
                         else
