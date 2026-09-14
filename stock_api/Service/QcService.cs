@@ -109,7 +109,8 @@ namespace stock_api.Service
 
             // 權責過濾：只保留品項組別落在使用者可檢視範圍內的批次。
             // VisibleGroupIds 由 Controller 依登入者身分填入(所屬組別 ∪ 被指定簽核的組別)。
-            if (request.VisibleGroupIds != null && request.VisibleGroupIds.Count > 0)
+            // 空集合代表沒有可檢視的組別，結果為空；只有 null 才不套用限制。
+            if (request.VisibleGroupIds != null)
             {
                 unDoneQcLotList = unDoneQcLotList
                     .Where(e => e.GroupIdList != null

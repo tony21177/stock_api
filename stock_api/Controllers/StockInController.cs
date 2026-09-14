@@ -1223,6 +1223,24 @@ namespace stock_api.Controllers
                     Message = "該筆入庫紀錄非經由採購而來,不可取消"
                 });
             }
+            // 退貨不會產生出庫紀錄，需另外檢查，否則取消時會重複扣庫存
+            if (inStockItemRecord.RejectQuantity > 0)
+            {
+                return BadRequest(new CommonResponse<dynamic>
+                {
+                    Result = false,
+                    Message = "已有退貨,不可取消"
+                });
+            }
+            // 盤盈不會產生出庫紀錄且會另建 :A 子批，取消時無法正確還原
+            if (inStockItemRecord.AdjustInQuantity > 0 || inStockItemRecord.AdjustOutQuantity > 0)
+            {
+                return BadRequest(new CommonResponse<dynamic>
+                {
+                    Result = false,
+                    Message = "已有盤點調整,不可取消"
+                });
+            }
 
             var outStockRecords = _stockOutService.GetOutStockRecordsByLotNumberBatch(inStockItemRecord.LotNumberBatch);
             if (outStockRecords.Count > 0)
