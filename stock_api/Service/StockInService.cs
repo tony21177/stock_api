@@ -1128,8 +1128,10 @@ namespace stock_api.Service
             {
                 var acceptItem = _dbContext.AcceptanceItems.Where(i => i.ItemId == inStockItemRecord.ItemId).FirstOrDefault();
                 var purchaseSubItem = _dbContext.PurchaseSubItems.Where(i => i.ItemId == inStockItemRecord.ItemId).FirstOrDefault();
-                var product = _dbContext.WarehouseProducts.Where(p => p.ProductId == inStockItemRecord.ProductId).FirstOrDefault();
-                acceptItem.AcceptQuantity = acceptItem.AcceptQuantity - inStockItemRecord.InStockQuantity - inStockItemRecord.AdjustInQuantity;
+                // warehouse_product 的 PK 是 CompId + ProductId，同一品項在不同單位的 ProductId 相同，須帶 CompId
+                var product = _dbContext.WarehouseProducts.Where(p => p.ProductId == inStockItemRecord.ProductId && p.CompId == inStockItemRecord.CompId).FirstOrDefault();
+                // AcceptQuantity 只累加驗收入庫的數量，不含盤盈 (AdjustInQuantity)
+                acceptItem.AcceptQuantity = acceptItem.AcceptQuantity - inStockItemRecord.InStockQuantity;
                 product.InStockQuantity = product.InStockQuantity - inStockItemRecord.InStockQuantity - inStockItemRecord.AdjustInQuantity;
                 if (acceptItem.AcceptQuantity == 0)
                 {
@@ -1152,7 +1154,7 @@ namespace stock_api.Service
                     i.ItemId == inStockItemRecord.ItemId).OrderByDescending(i => i.CreatedAt).FirstOrDefault();
                     acceptItem.AcceptUserId = beforeInStockItemRecord.UserId;
                     acceptItem.LotNumber = beforeInStockItemRecord.LotNumber;
-                    acceptItem.LotNumberBatch = beforeInStockItemRecord.LotNumberBatch;
+                    // LotNumberBatch 保留原本的基本批次，後續批次 (-2、-3) 是以它為基底產生，不可改成上一批的批次
                     acceptItem.ExpirationDate = beforeInStockItemRecord.ExpirationDate;
                     acceptItem.PackagingStatus = beforeInStockItemRecord.PackagingStatus;
                     acceptItem.QcStatus = null;
@@ -1180,8 +1182,33 @@ namespace stock_api.Service
                     acceptItem.InStockStatus = CommonConstants.PurchaseSubItemReceiveStatus.NONE;
                     purchaseSubItem.ReceiveStatus = CommonConstants.PurchaseSubItemReceiveStatus.NONE;
                 }
-                purchaseSubItem.InStockQuantity = purchaseSubItem.InStockQuantity - inStockItemRecord.InStockQuantity - inStockItemRecord.AdjustInQuantity;
+                purchaseSubItem.InStockQuantity = purchaseSubItem.InStockQuantity - inStockItemRecord.InStockQuantity;
                 purchaseSubItem.ReceiveQuantity = purchaseSubItem.InStockQuantity;
+
+                // 重新計算採購主單驗收狀態 (CLOSE 的主單另有 CurrentStatus 連動，不在此處理)
+                var purchaseMain = _dbContext.PurchaseMainSheets.Where(m => m.PurchaseMainId == acceptItem.PurchaseMainId).FirstOrDefault();
+                if (purchaseMain != null && (purchaseMain.ReceiveStatus == CommonConstants.PurchaseReceiveStatus.ALL_ACCEPT
+                    || purchaseMain.ReceiveStatus == CommonConstants.PurchaseReceiveStatus.PART_ACCEPT))
+                {
+                    // acceptItem 已被追蹤，查詢會回傳同一個 instance，狀態為上面更新後的值
+                    var allAcceptItems = _dbContext.AcceptanceItems.Where(i => i.PurchaseMainId == purchaseMain.PurchaseMainId && i.CompId == acceptItem.CompId).ToList();
+                    if (allAcceptItems.All(i => i.InStockStatus == CommonConstants.PurchaseSubItemReceiveStatus.DONE || i.InStockStatus == CommonConstants.PurchaseSubItemReceiveStatus.CLOSE))
+                    {
+                        purchaseMain.ReceiveStatus = CommonConstants.PurchaseReceiveStatus.ALL_ACCEPT;
+                    }
+                    else if (allAcceptItems.Any(i => i.AcceptQuantity > 0))
+                    {
+                        purchaseMain.ReceiveStatus = CommonConstants.PurchaseReceiveStatus.PART_ACCEPT;
+                    }
+                    else
+                    {
+                        // 都沒有驗收入庫了，退回驗收前的狀態 (同 UpdatePurchaseOwnerProcess：已同意為 DELIVERED，否則 NONE)
+                        purchaseMain.ReceiveStatus = purchaseMain.OwnerProcess == CommonConstants.PurchaseMainOwnerProcessStatus.AGREE
+                            || purchaseMain.OwnerProcess == CommonConstants.PurchaseMainOwnerProcessStatus.PART_AGREE
+                            ? CommonConstants.PurchaseReceiveStatus.DELIVERED
+                            : CommonConstants.PurchaseReceiveStatus.NONE;
+                    }
+                }
 
                 _dbContext.InStockItemRecords.Remove(inStockItemRecord);
                 _dbContext.SaveChanges();
