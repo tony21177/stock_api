@@ -35,6 +35,8 @@ namespace stock_api.Controllers.Request
 
         public List<QcDetail> Details { get; set; } = null!;
         public List<AcceptanceDetail> AcceptanceDetails { get; set; } = null!;
+        // 先透過 api/Qc/attachment/upload 上傳取得的附件ID，送出時綁定到此品質確效單
+        public List<string>? AttachmentIds { get; set; }
 
     }
     public class QcDetail

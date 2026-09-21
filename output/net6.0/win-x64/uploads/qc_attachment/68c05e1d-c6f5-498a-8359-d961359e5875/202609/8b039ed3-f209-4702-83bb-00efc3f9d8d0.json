@@ -1,0 +1,146 @@
+{
+  "info": {
+    "_postman_id": "5b16ee43-9ace-497c-9c90-c7b70e698acb",
+    "name": "Happy-rent",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "_exporter_id": "4853291",
+    "_collection_link": "https://go.postman.co/collection/4853291-5b16ee43-9ace-497c-9c90-c7b70e698acb?source=collection_link"
+  },
+  "item": [
+    {
+      "name": "查詢所有符合關鍵字的物件",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "raw",
+          "raw": "{\r\n    \"address\":\"台灣大道\"\r\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "https://api-server.fitlis.app/rent/search",
+          "protocol": "https",
+          "host": [
+            "api-server",
+            "fitlis",
+            "app"
+          ],
+          "path": [
+            "rent",
+            "search"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "查詢給定lat,lon,distance(以公里為單位)內的所有物件",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "raw",
+          "raw": "{\r\n    \"lat\":24.249593,\r\n    \"lon\":120.538411,\r\n    \"distance\":1\r\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "https://api-server.fitlis.app/rent/search/distance",
+          "protocol": "https",
+          "host": [
+            "api-server",
+            "fitlis",
+            "app"
+          ],
+          "path": [
+            "rent",
+            "search",
+            "distance"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "(591)查詢給定lat,lon,distance(以公里為單位)內的所有物件",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "raw",
+          "raw": "{\r\n    \"lat\":24.174634,\r\n    \"lon\":120.680148,\r\n    \"distance\":0.5\r\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "https://api-server.fitlis.app/rent/v2/search/distance",
+          "protocol": "https",
+          "host": [
+            "api-server",
+            "fitlis",
+            "app"
+          ],
+          "path": [
+            "rent",
+            "v2",
+            "search",
+            "distance"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "取得自動驗證歷史",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJleGFtaW5lcklEIjoiOWVkNTZmZTEtMjVjMS00NzZkLTk0NjctNTU5N2Q1ZmZkOTYzIiwiaWF0IjoxNjUxMDI0OTEyfQ.E9tHrPEDrf0wZrtdkRtC97QfnE6ThSPk-k2LovNrKV4",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "raw",
+          "raw": "{\r\n    \"orderNo\":\"0003\",\r\n    \"barCode\":\"202202170003\"\r\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "https://lis-api.fitlis.app/lis/autoVerifyRules/result",
+          "protocol": "https",
+          "host": [
+            "lis-api",
+            "fitlis",
+            "app"
+          ],
+          "path": [
+            "lis",
+            "autoVerifyRules",
+            "result"
+          ]
+        },
+        "description": "### RequestBody\n\n``` json\n{\n    \"orderNo\":\"0003\", //單號\n    \"barCode\":\"202202170003\" //檢編\n}\n\n```\n\n### ResponseBody\n\n``` json\n{\n    \"success\": true,\n    \"errorMessage\": \"success!\",\n    \"data\": {\n        \"patientName\": \"林洛宇\", //姓名\n        \"patientRecordNumber\": \"202112290001\", //病歷號\n        \"orderNumber\": \"0003\", //檢編\n        \"orderWorkSerialNumber\": \"BC-111-1-17-1710\", //工作序號\n        \"result\": [\n            {\n                \"dateTime\": 1645706727000,　// 日期與時間欄位\n                \"examiner\": \"AUTO\",    //檢驗師\n                \"content\": \"是否有不允許自動驗證項目?\", //訊息內容\n                \"action\": null, // 動作\n                \"ifSuccess\": false //驗證通過或未過\n            },\n            {\n                \"dateTime\": 1646654860000,\n                \"examiner\": \"AUTO\",\n                \"content\": \"是否有報告未完成項目?\",\n                \"action\": null,\n                \"ifSuccess\": true\n            }\n        ]\n    }\n}\n\n```"
+      },
+      "response": []
+    }
+  ]
+}

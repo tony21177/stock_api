@@ -299,7 +299,17 @@ namespace stock_api.Service
                         .ExecuteUpdate(item => item.SetProperty(x => x.QcTestStatus, CommonConstants.QcTestStatus.DONE));
                 }
 
-
+                // 綁定附件(限尚未綁定者，避免同一附件被兩張單搶用)
+                if (request.AttachmentIds != null && request.AttachmentIds.Count > 0)
+                {
+                    int boundCount = _dbContext.QcValidationAttachments
+                        .Where(a => request.AttachmentIds.Contains(a.AttId) && a.CompId == newQcValidationMain.CompId && a.MainId == null)
+                        .ExecuteUpdate(a => a.SetProperty(x => x.MainId, newQcValidationMain.MainId));
+                    if (boundCount != request.AttachmentIds.Count)
+                    {
+                        return (false, "附件不存在或已被使用，請重新上傳附件");
+                    }
+                }
 
                 _dbContext.SaveChanges();
                 scope.Complete();

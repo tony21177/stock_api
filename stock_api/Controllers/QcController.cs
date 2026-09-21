@@ -35,6 +35,7 @@ namespace stock_api.Controllers
         private readonly QcValidationFlowSettingService _qcValidationFlowSettingService;
         private readonly CompanyService _companyService;
         private readonly MemberService _memberService;
+        private readonly QcAttachmentService _qcAttachmentService;
         private readonly IValidator<CreateQcRequest> _createQcValidator;
         private readonly IValidator<ListMainWithDetailRequest> _listQcMainWithDetailValidator;
         private readonly IValidator<AnswerQcFlowRequest> _answerQcFlowRequestValidator;
@@ -43,7 +44,7 @@ namespace stock_api.Controllers
         public QcController(IMapper mapper, AuthHelpers authHelpers, StockInService stockInService,
             StockOutService stockOutService, WarehouseProductService warehouseProductService,
             QcService qcService, PurchaseService purchaseService, QcValidationFlowSettingService qcValidationFlowSettingService,
-            CompanyService companyService, MemberService memberService, IServiceProvider serviceProvider)
+            CompanyService companyService, MemberService memberService, QcAttachmentService qcAttachmentService, IServiceProvider serviceProvider)
         {
             _mapper = mapper;
             _authHelpers = authHelpers;
@@ -58,6 +59,7 @@ namespace stock_api.Controllers
             _answerQcFlowRequestValidator = new AnswerQcFlowValidator();
             _companyService = companyService;
             _memberService = memberService;
+            _qcAttachmentService = qcAttachmentService;
             _serviceProvider = serviceProvider;
         }
 
@@ -285,6 +287,22 @@ namespace stock_api.Controllers
                 return BadRequest(CommonResponse<dynamic>.BuildValidationFailedResponse(validationResult));
             }
 
+            // 附件：必須是本人上傳、同組織且尚未綁定其他品質確效單
+            request.AttachmentIds = request.AttachmentIds?.Where(id => !string.IsNullOrEmpty(id)).Distinct().ToList() ?? new List<string>();
+            if (request.AttachmentIds.Count > 0)
+            {
+                var attachments = _qcAttachmentService.GetAttachmentsByAttIdList(request.AttachmentIds, compId);
+                if (attachments.Count != request.AttachmentIds.Count
+                    || attachments.Any(a => a.MainId != null || a.CreatorId != memberAndPermissionSetting.Member.UserId))
+                {
+                    return BadRequest(new CommonResponse<dynamic>
+                    {
+                        Result = false,
+                        Message = "附件不存在或已被使用，請重新上傳附件"
+                    });
+                }
+            }
+
             QcValidationMain newQcMain = _mapper.Map<QcValidationMain>(request);
             if (newQcMain.MainId == null)
             {
@@ -384,6 +402,101 @@ namespace stock_api.Controllers
             return Ok(response);
         }
 
+        /// <summary>
+        /// 上傳品質確效附件(multipart/form-data，欄位 files 可多個，不限數量)。
+        /// 回傳的 attId 於送出 qcValidation 時放入 attachmentIds 綁定。
+        /// </summary>
+        [HttpPost("attachment/upload")]
+        [Authorize]
+        [DisableRequestSizeLimit]
+        [RequestFormLimits(MultipartBodyLengthLimit = long.MaxValue, ValueCountLimit = int.MaxValue)]
+        public async Task<IActionResult> UploadAttachments([FromForm] UploadQcAttachmentRequest request)
+        {
+            var memberAndPermissionSetting = _authHelpers.GetMemberAndPermissionSetting(User);
+            var compId = memberAndPermissionSetting.CompanyWithUnit.CompId;
+            var member = memberAndPermissionSetting.Member;
+
+            var files = request.Files?.Where(f => f.Length > 0).ToList() ?? new List<IFormFile>();
+            if (files.Count == 0)
+            {
+                return BadRequest(new CommonResponse<dynamic>
+                {
+                    Result = false,
+                    Message = "請選擇要上傳的附件"
+                });
+            }
+
+            var (attachments, errorMsg) = await _qcAttachmentService.UploadAttachments(files, compId, member.UserId, member.DisplayName);
+            return Ok(new CommonResponse<List<QcAttachmentVo>>
+            {
+                Result = errorMsg == null,
+                Message = errorMsg ?? "",
+                Data = attachments.Select(QcAttachmentService.ToVo).ToList()
+            });
+        }
+
+        /// <summary>
+        /// 下載品質確效附件
+        /// </summary>
+        [HttpGet("attachment/{attId}")]
+        [Authorize]
+        public IActionResult DownloadAttachment(string attId)
+        {
+            var memberAndPermissionSetting = _authHelpers.GetMemberAndPermissionSetting(User);
+            var compId = memberAndPermissionSetting.CompanyWithUnit.CompId;
+
+            var attachment = _qcAttachmentService.GetAttachmentByAttId(attId, compId);
+            if (attachment == null || !System.IO.File.Exists(attachment.FilePath))
+            {
+                return NotFound(new CommonResponse<dynamic>
+                {
+                    Result = false,
+                    Message = "附件不存在"
+                });
+            }
+            return PhysicalFile(attachment.FilePath, attachment.FileType ?? "application/octet-stream", attachment.FileName);
+        }
+
+        /// <summary>
+        /// 刪除尚未送出(未綁定品質確效單)的附件，僅限上傳者本人
+        /// </summary>
+        [HttpDelete("attachment/{attId}")]
+        [Authorize]
+        public IActionResult DeleteAttachment(string attId)
+        {
+            var memberAndPermissionSetting = _authHelpers.GetMemberAndPermissionSetting(User);
+            var compId = memberAndPermissionSetting.CompanyWithUnit.CompId;
+
+            var attachment = _qcAttachmentService.GetAttachmentByAttId(attId, compId);
+            if (attachment == null)
+            {
+                return BadRequest(new CommonResponse<dynamic>
+                {
+                    Result = false,
+                    Message = "附件不存在"
+                });
+            }
+            if (attachment.CreatorId != memberAndPermissionSetting.Member.UserId)
+            {
+                return BadRequest(CommonResponse<dynamic>.BuildNotAuthorizeResponse());
+            }
+            if (attachment.MainId != null)
+            {
+                return BadRequest(new CommonResponse<dynamic>
+                {
+                    Result = false,
+                    Message = "附件已隨品質確效單送出，無法刪除"
+                });
+            }
+
+            var result = _qcAttachmentService.DeleteUnboundAttachment(attachment);
+            return Ok(new CommonResponse<dynamic>
+            {
+                Result = result,
+                Message = result ? "" : "刪除附件失敗"
+            });
+        }
+
         [HttpPost("mainWithDetail/list")]
         [Authorize]
         public async Task<IActionResult> ListMainWithDetail([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] ListMainWithDetailRequest? request)
@@ -395,6 +508,11 @@ namespace stock_api.Controllers
                 request = new ListMainWithDetailRequest();
             }
             request.CompId = compId;
+            // 查看單張(指定 MainId)時不預設狀態，審核中(APPLY)的單也要看得到
+            if (request.CurrentStatus == null && request.MainId == null)
+            {
+                request.CurrentStatus = CommonConstants.QcCurrentStatus.AGREE;
+            }
 
             // 權責過濾：與「待完成 / 組長審核中 / 主任審核中」一致 ——
             // 該單簽核組別屬於我，或我本人就是該單的指定簽核人，才看得到。
@@ -487,7 +605,14 @@ namespace stock_api.Controllers
                 return s.GetPurchaseMainsByMainIdList(purchaseMainIds);
             });
 
-            await Task.WhenAll(taskOutByLot, taskOutByBatch, taskNewLotNumberViews, taskNewLotNumberBatchViews, taskDetails, taskAcceptanceDetails, taskFlows, taskFlowLogs, taskInStockRecords, taskProducts, taskPurchases);
+            var taskAttachments = Task.Run(() =>
+            {
+                using var scope = _serviceProvider.CreateScope();
+                var s = scope.ServiceProvider.GetRequiredService<QcAttachmentService>();
+                return s.GetAttachmentsByMainIdList(distinctMainIdList);
+            });
+
+            await Task.WhenAll(taskOutByLot, taskOutByBatch, taskNewLotNumberViews, taskNewLotNumberBatchViews, taskDetails, taskAcceptanceDetails, taskFlows, taskFlowLogs, taskInStockRecords, taskProducts, taskPurchases, taskAttachments);
 
             var outStockRecordsByLotNumber = taskOutByLot.Result ?? new List<OutStockRecord>();
             var outStockRecordsByLotNumberBatch = taskOutByBatch.Result ?? new List<OutStockRecord>();
@@ -500,6 +625,8 @@ namespace stock_api.Controllers
             var inStockRecords = taskInStockRecords.Result ?? new List<InStockItemRecord>();
             var products = taskProducts.Result ?? new List<WarehouseProduct>();
             var purchases = taskPurchases.Result ?? new List<PurchaseMainSheet>();
+            var attachmentsByMain = (taskAttachments.Result ?? new List<QcValidationAttachment>())
+                .GroupBy(a => a.MainId!).ToDictionary(g => g.Key, g => g.Select(QcAttachmentService.ToVo).ToList());
 
             // Build lookup dictionaries to avoid repeated scans
             var detailsByMain = details.GroupBy(d => d.MainId).ToDictionary(g => g.Key, g => g.ToList());
@@ -556,6 +683,9 @@ namespace stock_api.Controllers
                 flowLogsByMain.TryGetValue(m.MainId, out var matchedFlowLogs);
                 m.Flows = matchedFlows ?? new List<QcFlowWithAgentsVo>();
                 m.FlowLogs = matchedFlowLogs ?? new List<QcFlowLog>();
+
+                attachmentsByMain.TryGetValue(m.MainId, out var matchedAttachments);
+                m.Attachments = matchedAttachments ?? new List<QcAttachmentVo>();
 
                 // set member auth values for flow reviewers (batch lookup of members)
                 // gather reviewer ids from flows list later to reduce separate DB call; build members map once
@@ -771,7 +901,14 @@ namespace stock_api.Controllers
                 return s.GetPurchaseMainsByMainIdList(purchaseMainIds);
             });
 
-            await Task.WhenAll(taskNewLotNumberViews, taskNewLotNumberBatchViews, taskDetails, taskAcceptanceDetails, taskFlowsWithAgents, taskFlowLogs, taskInStockRecords, taskProducts, taskPurchases);
+            var taskAttachments = Task.Run(() =>
+            {
+                using var scope = _serviceProvider.CreateScope();
+                var s = scope.ServiceProvider.GetRequiredService<QcAttachmentService>();
+                return s.GetAttachmentsByMainIdList(distinctMainIdsForQuery);
+            });
+
+            await Task.WhenAll(taskNewLotNumberViews, taskNewLotNumberBatchViews, taskDetails, taskAcceptanceDetails, taskFlowsWithAgents, taskFlowLogs, taskInStockRecords, taskProducts, taskPurchases, taskAttachments);
 
             var newLotNumberList = (taskNewLotNumberViews.Result ?? new List<InStockItemRecordNewLotNumberVew>()).Where(i => i.IsNewLotNumber == true).ToList();
             var newLotNumberBatchList = taskNewLotNumberBatchViews.Result ?? new List<ProductNewLotnumberbatchView>();
@@ -782,6 +919,8 @@ namespace stock_api.Controllers
             var inStockRecords = taskInStockRecords.Result ?? new List<InStockItemRecord>();
             var products = taskProducts.Result ?? new List<WarehouseProduct>();
             var purchases = taskPurchases.Result ?? new List<PurchaseMainSheet>();
+            var attachmentsByMain = (taskAttachments.Result ?? new List<QcValidationAttachment>())
+                .GroupBy(a => a.MainId!).ToDictionary(g => g.Key, g => g.Select(QcAttachmentService.ToVo).ToList());
 
             // Build lookup dictionaries
             var detailsByMain = details.GroupBy(d => d.MainId).ToDictionary(g => g.Key, g => g.ToList());
@@ -837,6 +976,9 @@ namespace stock_api.Controllers
                 flowLogsByMain.TryGetValue(m.MainId, out var matchedFlowLogs);
                 m.Flows = matchedFlows ?? new List<QcFlowWithAgentsVo>();
                 m.FlowLogs = matchedFlowLogs ?? new List<QcFlowLog>();
+
+                attachmentsByMain.TryGetValue(m.MainId, out var matchedAttachments);
+                m.Attachments = matchedAttachments ?? new List<QcAttachmentVo>();
 
                 // set reviewer auth
                 foreach (var flow in m.Flows)

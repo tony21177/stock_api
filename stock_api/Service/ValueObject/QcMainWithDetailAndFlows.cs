@@ -10,6 +10,7 @@ namespace stock_api.Service.ValueObject
 
         public List<QcFlowWithAgentsVo>? Flows { get; set; }
         public List<QcFlowLog>? FlowLogs { get; set; }
+        public List<QcAttachmentVo> Attachments { get; set; } = new();
 
     }
 
