@@ -1186,9 +1186,14 @@ namespace stock_api.Service
                     subItems.ForEach(s => s.ReceiveStatus = CommonConstants.PurchaseSubItemReceiveStatus.CLOSE);
                 }
 
-                if(allPurchaseSubItems.All(s=>s.ReceiveStatus== CommonConstants.PurchaseSubItemReceiveStatus.CLOSE|| s.ReceiveStatus == CommonConstants.PurchaseSubItemReceiveStatus.DONE))
+                // 全部品項都被關閉(未同意)才視為結案；若有品項已完成入庫(DONE)，代表單位已先驗收入庫(金萬林事後才補按同意)，應為全部驗收
+                if (allPurchaseSubItems.All(s => s.ReceiveStatus == CommonConstants.PurchaseSubItemReceiveStatus.CLOSE))
                 {
                     main.ReceiveStatus = CommonConstants.PurchaseReceiveStatus.CLOSE;
+                }
+                else if (allPurchaseSubItems.All(s => s.ReceiveStatus == CommonConstants.PurchaseSubItemReceiveStatus.CLOSE || s.ReceiveStatus == CommonConstants.PurchaseSubItemReceiveStatus.DONE))
+                {
+                    main.ReceiveStatus = CommonConstants.PurchaseReceiveStatus.ALL_ACCEPT;
                 }
 
                 _dbContext.SaveChanges();
