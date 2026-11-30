@@ -323,6 +323,161 @@ namespace stock_api.Service
 
         }
 
+        public List<QcFlow> GetFlowsByMainId(string mainId)
+        {
+            return _dbContext.QcFlows.Where(f => f.MainId == mainId).OrderBy(f => f.Sequence).ToList();
+        }
+
+        /// <summary>
+        /// 修改審核中的品質確效單(部分更新)。
+        /// request 中為 null 的欄位代表沒送，不更動；明細以 ItemNumber 對應，沒送的明細也不動。
+        /// 有實際異動時會寫一筆 QcFlowLog(Action = MODIFY)記錄修改者與異動欄位。
+        /// </summary>
+        /// <returns>(是否成功, 錯誤訊息, 交易成功後需刪除的附件實體檔案路徑)</returns>
+        public (bool, string?, List<string>) UpdateQcValidation(QcValidationMain main, UpdateQcRequest request, WarehouseMember modifier)
+        {
+            var changedFields = new List<string>();
+            var filePathsToDelete = new List<string>();
+
+            // 有送值且與原值不同才更新
+            void Apply(string fieldName, string? newValue, string? oldValue, Action<string> setter)
+            {
+                if (newValue == null || newValue == oldValue) return;
+                setter(newValue);
+                changedFields.Add(fieldName);
+            }
+
+            using var scope = new TransactionScope();
+            try
+            {
+                Apply("validationType", request.ValidationType, main.ValidationType, v => main.ValidationType = v);
+                Apply("validationMethod", request.ValidationMethod, main.ValidationMethod, v => main.ValidationMethod = v);
+                Apply("validationItemName", request.ValidationItemName, main.ValidationItemName, v => main.ValidationItemName = v);
+                Apply("comment", request.Comment, main.Comment, v => main.Comment = v);
+                Apply("finalResult", request.FinalResult, main.FinalResult, v => main.FinalResult = v);
+                Apply("newLotNumberTestResult", request.NewLotNumberTestResult, main.NewLotNumberTestResult, v => main.NewLotNumberTestResult = v);
+                Apply("newLotNumberTestDocumentId", request.NewLotNumberTestDocumentId, main.NewLotNumberTestDocumentId, v => main.NewLotNumberTestDocumentId = v);
+                Apply("newLotNumberTestCode", request.NewLotNumberTestCode, main.NewLotNumberTestCode, v => main.NewLotNumberTestCode = v);
+                Apply("preTestBarCode", request.PreTestBarCode, main.PreTestBarCode, v => main.PreTestBarCode = v);
+                Apply("preTestResult", request.PreTestResult, main.PreTestResult, v => main.PreTestResult = v);
+                Apply("preTestId", request.PreTestId, main.PreTestId, v => main.PreTestId = v);
+                Apply("teamLeader", request.TeamLeader, main.TeamLeader, v => main.TeamLeader = v);
+                Apply("summaryRemarks", request.SummaryRemarks, main.SummaryRemarks, v => main.SummaryRemarks = v);
+                Apply("tester", request.Tester, main.Tester, v => main.Tester = v);
+                Apply("testingDate", request.TestingDate, main.TestingDate, v => main.TestingDate = v);
+                Apply("concentrationComment", request.ConcentrationComment, main.ConcentrationComment, v => main.ConcentrationComment = v);
+
+                if (request.Details != null && request.Details.Count > 0)
+                {
+                    var existingDetails = _dbContext.QcValidationDetails.Where(d => d.MainId == main.MainId).ToList();
+                    foreach (var reqDetail in request.Details)
+                    {
+                        var detail = existingDetails.FirstOrDefault(d => d.ItemNumber == reqDetail.ItemNumber);
+                        if (detail == null)
+                        {
+                            detail = new QcValidationDetail { MainId = main.MainId, ItemNumber = reqDetail.ItemNumber };
+                            _dbContext.QcValidationDetails.Add(detail);
+                            existingDetails.Add(detail);
+                        }
+                        string prefix = $"details[{reqDetail.ItemNumber}].";
+                        int changedCountBefore = changedFields.Count;
+                        Apply(prefix + "newLotResult", reqDetail.NewLotResult, detail.NewLotResult, v => detail.NewLotResult = v);
+                        Apply(prefix + "oldLotResult", reqDetail.OldLotResult, detail.OldLotResult, v => detail.OldLotResult = v);
+                        if (changedFields.Count != changedCountBefore)
+                        {
+                            // 定量差距由新舊批號結果計算而來，與建單時(QcDetail.QuantityDiff)規則一致
+                            detail.QuantityDiff = decimal.TryParse(detail.NewLotResult, out decimal newLot) && decimal.TryParse(detail.OldLotResult, out decimal oldLot)
+                                ? (newLot - oldLot).ToString()
+                                : null;
+                        }
+                        Apply(prefix + "acceptableRange", reqDetail.AcceptableRange, detail.AcceptableRange, v => detail.AcceptableRange = v);
+                        Apply(prefix + "validationResult", reqDetail.ValidationResult, detail.ValidationResult, v => detail.ValidationResult = v);
+                    }
+                }
+
+                if (request.AcceptanceDetails != null && request.AcceptanceDetails.Count > 0)
+                {
+                    var existingAcceptanceDetails = _dbContext.QcAcceptanceDetails.Where(d => d.MainId == main.MainId).ToList();
+                    foreach (var reqDetail in request.AcceptanceDetails)
+                    {
+                        var detail = existingAcceptanceDetails.FirstOrDefault(d => d.ItemNumber == reqDetail.ItemNumber);
+                        if (detail == null)
+                        {
+                            detail = new QcAcceptanceDetail { MainId = main.MainId, ItemNumber = reqDetail.ItemNumber };
+                            _dbContext.QcAcceptanceDetails.Add(detail);
+                            existingAcceptanceDetails.Add(detail);
+                        }
+                        string prefix = $"acceptanceDetails[{reqDetail.ItemNumber}].";
+                        Apply(prefix + "newLotResult", reqDetail.NewLotResult, detail.NewLotResult, v => detail.NewLotResult = v);
+                        Apply(prefix + "acceptRange", reqDetail.AcceptRange, detail.AcceptRange, v => detail.AcceptRange = v);
+                        Apply(prefix + "validationResult", reqDetail.ValidationResult, detail.ValidationResult, v => detail.ValidationResult = v);
+                    }
+                }
+
+                // 移除附件：必須是綁在這張單上的附件
+                var deleteAttachmentIds = request.DeleteAttachmentIds?.Where(id => !string.IsNullOrEmpty(id)).Distinct().ToList() ?? new List<string>();
+                if (deleteAttachmentIds.Count > 0)
+                {
+                    var attachmentsToDelete = _dbContext.QcValidationAttachments
+                        .Where(a => deleteAttachmentIds.Contains(a.AttId) && a.MainId == main.MainId).ToList();
+                    if (attachmentsToDelete.Count != deleteAttachmentIds.Count)
+                    {
+                        return (false, "要移除的附件不存在或不屬於此品質確效單", new List<string>());
+                    }
+                    _dbContext.QcValidationAttachments.RemoveRange(attachmentsToDelete);
+                    filePathsToDelete.AddRange(attachmentsToDelete.Select(a => a.FilePath));
+                    changedFields.Add($"移除附件({string.Join(",", attachmentsToDelete.Select(a => a.FileName))})");
+                }
+
+                // 新增附件：必須是本人上傳、同組織且尚未綁定其他品質確效單(與建單規則一致)
+                var addAttachmentIds = request.AttachmentIds?.Where(id => !string.IsNullOrEmpty(id)).Distinct().ToList() ?? new List<string>();
+                if (addAttachmentIds.Count > 0)
+                {
+                    var attachmentsToBind = _dbContext.QcValidationAttachments
+                        .Where(a => addAttachmentIds.Contains(a.AttId) && a.CompId == main.CompId && a.MainId == null && a.CreatorId == modifier.UserId).ToList();
+                    if (attachmentsToBind.Count != addAttachmentIds.Count)
+                    {
+                        return (false, "附件不存在或已被使用，請重新上傳附件", new List<string>());
+                    }
+                    attachmentsToBind.ForEach(a => a.MainId = main.MainId);
+                    changedFields.Add($"新增附件({string.Join(",", attachmentsToBind.Select(a => a.FileName))})");
+                }
+
+                if (changedFields.Count == 0)
+                {
+                    // 沒有任何異動，不寫紀錄
+                    return (true, null, new List<string>());
+                }
+
+                GetCurrentPendingSequenceByMainIdList(new List<string> { main.MainId }).TryGetValue(main.MainId, out int pendingSequence);
+                string remarks = "修改：" + string.Join("、", changedFields);
+                if (remarks.Length > 300)
+                {
+                    remarks = remarks.Substring(0, 297) + "...";
+                }
+                _dbContext.QcFlowLogs.Add(new QcFlowLog
+                {
+                    LogId = Guid.NewGuid().ToString(),
+                    CompId = main.CompId,
+                    MainId = main.MainId,
+                    UserId = modifier.UserId,
+                    UserName = modifier.DisplayName,
+                    Sequence = pendingSequence,
+                    Action = CommonConstants.QcFlowLogAction.MODIFY,
+                    Remarks = remarks
+                });
+
+                _dbContext.SaveChanges();
+                scope.Complete();
+                return (true, null, filePathsToDelete);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError("事務失敗[UpdateQcValidation]：{msg}", ex);
+                return (false, ex.Message, new List<string>());
+            }
+        }
+
         public (List<QcValidationMain>, int) ListQcMain(ListMainWithDetailRequest request)
         {
             IQueryable<QcValidationMain> query = _dbContext.QcValidationMains;

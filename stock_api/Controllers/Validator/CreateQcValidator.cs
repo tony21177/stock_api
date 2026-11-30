@@ -20,10 +20,6 @@ namespace stock_api.Controllers.Validator
                 }
             });
 
-            RuleFor(request => request.FinalResult)
-                .Cascade(CascadeMode.Stop) // Stop on first failure
-                .Must(result => CommonConstants.QcFinalResult.GetAllValues().Contains(result)).When(request => !string.IsNullOrEmpty(request.FinalResult)) 
-                    .WithMessage($"finalResult必須為{string.Join(",", CommonConstants.QcFinalResult.GetAllValues())}");
             RuleFor(request => request.NewLotNumberTestResult)
                 .Cascade(CascadeMode.Stop) // Stop on first failure
                 .Must(result => CommonConstants.NewLotNumberTestResult.GetAllValues().Contains(result)).When(request => !string.IsNullOrEmpty(request.NewLotNumberTestResult)) 

@@ -105,6 +105,14 @@ namespace stock_api.Service
             }
         }
 
+        /// <summary>
+        /// 刪除附件實體檔案(資料列已由呼叫端在交易中移除)
+        /// </summary>
+        public void DeleteFiles(List<string> filePaths)
+        {
+            filePaths.ForEach(DeleteFileQuietly);
+        }
+
         public static QcAttachmentVo ToVo(QcValidationAttachment attachment)
         {
             return new QcAttachmentVo

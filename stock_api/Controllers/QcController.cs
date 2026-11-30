@@ -37,6 +37,7 @@ namespace stock_api.Controllers
         private readonly MemberService _memberService;
         private readonly QcAttachmentService _qcAttachmentService;
         private readonly IValidator<CreateQcRequest> _createQcValidator;
+        private readonly IValidator<UpdateQcRequest> _updateQcValidator;
         private readonly IValidator<ListMainWithDetailRequest> _listQcMainWithDetailValidator;
         private readonly IValidator<AnswerQcFlowRequest> _answerQcFlowRequestValidator;
         private readonly IServiceProvider _serviceProvider;
@@ -54,6 +55,7 @@ namespace stock_api.Controllers
             _qcService = qcService;
             _purchaseService = purchaseService;
             _createQcValidator = new CreateQcValidator();
+            _updateQcValidator = new UpdateQcValidator();
             _listQcMainWithDetailValidator = new ListQcMainWithDetailValidator();
             _qcValidationFlowSettingService = qcValidationFlowSettingService;
             _answerQcFlowRequestValidator = new AnswerQcFlowValidator();
@@ -400,6 +402,70 @@ namespace stock_api.Controllers
                 Message = erroMsg
             };
             return Ok(response);
+        }
+
+        /// <summary>
+        /// 修改審核中(待審核 / 組長審核中 / 主任審核中)的品質確效單內容。
+        /// 部分更新：只更新有送值的欄位，沒送(null)的欄位不動。
+        /// 可修改者：原測試者、該單簽核組別的同組人員、組長關卡的簽核人。
+        /// </summary>
+        [HttpPost("qcValidation/update")]
+        [Authorize]
+        public IActionResult UpdateQcValidation(UpdateQcRequest request)
+        {
+            var memberAndPermissionSetting = _authHelpers.GetMemberAndPermissionSetting(User);
+            var compId = memberAndPermissionSetting.CompanyWithUnit.CompId;
+            var member = memberAndPermissionSetting.Member;
+
+            var validationResult = _updateQcValidator.Validate(request);
+            if (!validationResult.IsValid)
+            {
+                return BadRequest(CommonResponse<dynamic>.BuildValidationFailedResponse(validationResult));
+            }
+
+            var qcMain = _qcService.GetQcMainsByMainId(request.MainId);
+            if (qcMain == null)
+            {
+                return BadRequest(new CommonResponse<dynamic>
+                {
+                    Result = false,
+                    Message = "品質確效單不存在"
+                });
+            }
+            if (qcMain.CompId != compId)
+            {
+                return BadRequest(CommonResponse<dynamic>.BuildNotAuthorizeResponse());
+            }
+            if (qcMain.CurrentStatus != CommonConstants.QcCurrentStatus.APPLY)
+            {
+                return BadRequest(new CommonResponse<dynamic>
+                {
+                    Result = false,
+                    Message = "品質確效單已結束審核，無法修改"
+                });
+            }
+
+            var flows = _qcService.GetFlowsByMainId(qcMain.MainId);
+            var myGroupIds = member.GroupIds?.Split(',', StringSplitOptions.RemoveEmptyEntries).ToList() ?? new List<string>();
+            bool isTester = qcMain.TestUserId == member.UserId;
+            bool isSameGroup = flows.Any(f => f.ReviewGroupId != null && myGroupIds.Contains(f.ReviewGroupId));
+            bool isLeader = flows.Any(f => f.Sequence == CommonConstants.QcReviewStage.LEADER && f.ReviewUserId == member.UserId);
+            if (!isTester && !isSameGroup && !isLeader)
+            {
+                return BadRequest(CommonResponse<dynamic>.BuildNotAuthorizeResponse());
+            }
+
+            var (result, errorMsg, filePathsToDelete) = _qcService.UpdateQcValidation(qcMain, request, member);
+            if (result)
+            {
+                _qcAttachmentService.DeleteFiles(filePathsToDelete);
+            }
+
+            return Ok(new CommonResponse<dynamic>
+            {
+                Result = result,
+                Message = errorMsg
+            });
         }
 
         /// <summary>

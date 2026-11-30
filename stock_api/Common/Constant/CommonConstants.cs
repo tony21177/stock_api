@@ -243,6 +243,12 @@ namespace stock_api.Common.Constant
             }
         }
 
+        public static class QcFlowLogAction
+        {
+            /// <summary>審核中修改品質確效單內容(簽核動作則沿用 AnswerQcFlow 的值)</summary>
+            public const string MODIFY = "MODIFY";
+        }
+
         public static class QcFlowStatus
         {
             public const string WAIT = "WAIT";
